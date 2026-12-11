@@ -1,4 +1,4 @@
-@'
+$content = @"
 # CodeZero Task Log — Trial & Subscription Regret Radar
 
 ## Task 1: Environment & Git Setup
@@ -15,4 +15,5 @@
 - **CodeZero Help:** Assisted with controller, routes, and error middleware implementation.
 - **My Verification & Fix:** Tested `POST`, `GET`, `PATCH`, invalid ObjectId (`400` response), and `DELETE` via PowerShell `Invoke-RestMethod`.
 - **Result:** Passed — full CRUD lifecycle and validation errors verified.
-'@ | Set-Content -Path "CODEZERO_LOG.md" -Encoding UTF8
+"@
+[System.IO.File]::WriteAllText("$PWD\CODEZERO_LOG.md", $content, [System.Text.UTF8Encoding]::new($false))
