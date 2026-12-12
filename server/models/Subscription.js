@@ -27,24 +27,24 @@ const subscriptionSchema = new mongoose.Schema(
       required: [true, 'Monthly cost is required'],
       min: [0, 'Monthly cost cannot be negative']
     },
-    trialEndDate: {
-      type: Date,
-      default: null
+    monthlyUses: {
+      type: Number,
+      default: 1,
+      min: [0, 'Monthly uses cannot be negative']
     },
-    nextBillingDate: {
+    trialEndDate: {
       type: Date,
       default: null
     },
     lastUsedDate: {
       type: Date,
-      required: [true, 'Last used date is required'],
       default: Date.now
     },
     status: {
       type: String,
       enum: {
-        values: ['active', 'cancelled', 'archived'],
-        message: 'Status must be active, cancelled, or archived'
+        values: ['active', 'cancelled'],
+        message: 'Status must be either active or cancelled'
       },
       default: 'active'
     },

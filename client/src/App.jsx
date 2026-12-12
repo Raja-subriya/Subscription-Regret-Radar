@@ -2,11 +2,18 @@ import { useEffect, useState } from 'react';
 
 const API_URL = 'http://localhost:5000/api/subscriptions';
 
+const CURRENCIES = {
+  USD: { symbol: '$', rate: 1, label: 'USD ($)' },
+  INR: { symbol: '₹', rate: 84, label: 'INR (₹)' },
+  EUR: { symbol: '€', rate: 0.92, label: 'EUR (€)' }
+};
+
 const initialForm = {
   name: '',
   category: 'Streaming',
   planType: 'subscription',
   monthlyCost: '',
+  monthlyUses: 1,
   trialEndDate: '',
   lastUsedDate: new Date().toISOString().slice(0, 10),
   status: 'active',
@@ -25,6 +32,7 @@ const SAMPLE_PLANS = [
     category: 'Design',
     planType: 'trial',
     monthlyCost: 59.99,
+    monthlyUses: 1,
     trialEndDate: new Date(Date.now() + 2 * 86400000).toISOString().slice(0, 10),
     lastUsedDate: new Date(Date.now() - 10 * 86400000).toISOString().slice(0, 10),
     status: 'active',
@@ -35,6 +43,7 @@ const SAMPLE_PLANS = [
     category: 'Streaming',
     planType: 'subscription',
     monthlyCost: 22.99,
+    monthlyUses: 1,
     trialEndDate: null,
     lastUsedDate: new Date(Date.now() - 18 * 86400000).toISOString().slice(0, 10),
     status: 'active',
@@ -45,12 +54,64 @@ const SAMPLE_PLANS = [
     category: 'Music',
     planType: 'subscription',
     monthlyCost: 14.99,
+    monthlyUses: 22,
     trialEndDate: null,
     lastUsedDate: new Date().toISOString().slice(0, 10),
     status: 'active',
     notes: 'Used daily during commute'
   }
 ];
+
+function getCancelStrategy(item, costPerUse) {
+  const cat = (item.category || '').toLowerCase();
+  if (item.planType === 'trial') {
+    return 'Trial Action Plan: Cancel at least 24 hours before trial end. Many platforms (Adobe, LinkedIn, Amazon) still let you keep access until the trial period expires.';
+  }
+  if (costPerUse > 10) {
+    return `High Cost-Per-Use Alert ($${costPerUse.toFixed(2)}/use): Pause membership for 30 days or switch to pay-as-you-go until your usage increases.`;
+  }
+  if (cat.includes('stream') || cat.includes('music')) {
+    return 'Rotation Strategy: Cancel now and binge-watch/listen in 2 months—rotating 1 streaming service at a time saves up to 65% annually.';
+  }
+  if (cat.includes('design') || cat.includes('ai') || cat.includes('software')) {
+    return 'Retention Discount Tip: Click "Cancel" in account settings—most SaaS tools automatically offer a 30–50% retention discount for 3 months.';
+  }
+  return 'Downgrade Audit: Check if a free tier or annual plan cuts your effective monthly cost by 20–40%.';
+}
+
+function downloadICSReminder(item) {
+  const baseDate = item.trialEndDate ? new Date(item.trialEndDate) : new Date(Date.now() + 2 * 86400000);
+  const reminderDate = new Date(baseDate.getTime() - 86400000); // 1 day before end
+  const pad = (n) => String(n).padStart(2, '0');
+  const formatICSDate = (d) =>
+    `${d.getUTCFullYear()}${pad(d.getUTCMonth() + 1)}${pad(d.getUTCDate())}T090000Z`;
+
+  const dtStart = formatICSDate(reminderDate);
+  const dtEnd = formatICSDate(new Date(reminderDate.getTime() + 3600000));
+
+  const icsContent = [
+    'BEGIN:VCALENDAR',
+    'VERSION:2.0',
+    'PRODID:-//RegretRadar//SubscriptionAlert//EN',
+    'BEGIN:VEVENT',
+    `UID:${item._id || Date.now()}@regretradar`,
+    `DTSTAMP:${formatICSDate(new Date())}`,
+    `DTSTART:${dtStart}`,
+    `DTEND:${dtEnd}`,
+    `SUMMARY:Cancel or Review ${item.name} ($${item.monthlyCost}/mo)`,
+    `DESCRIPTION:Regret Radar Reminder: Your ${item.planType} for ${item.name} (${item.category}) is coming up for renewal/expiration. Review usage before getting billed!`,
+    'END:VEVENT',
+    'END:VCALENDAR'
+  ].join('\r\n');
+
+  const blob = new Blob([icsContent], { type: 'text/calendar;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = `${item.name.replace(/\s+/g, '_')}_Reminder.ics`;
+  link.click();
+  URL.revokeObjectURL(url);
+}
 
 export default function App() {
   const [subscriptions, setSubscriptions] = useState([]);
@@ -65,14 +126,27 @@ export default function App() {
   const [filterStatus, setFilterStatus] = useState('ALL');
   const [searchQuery, setSearchQuery] = useState('');
   const [sortBy, setSortBy] = useState('RISK');
+  const [currency, setCurrency] = useState('USD');
+  const [localUses, setLocalUses] = useState({});
+  const [openTipId, setOpenTipId] = useState(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [toast, setToast] = useState('');
 
+  const activeCurr = CURRENCIES[currency];
+
+  function formatMoney(usdAmount) {
+    const converted = Number(usdAmount || 0) * activeCurr.rate;
+    return `${activeCurr.symbol}${converted.toLocaleString(undefined, {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2
+    })}`;
+  }
+
   function showToast(msg) {
     setToast(msg);
-    setTimeout(() => setToast(''), 3000);
+    setTimeout(() => setToast(''), 3200);
   }
 
   async function loadSubscriptions() {
@@ -96,6 +170,12 @@ export default function App() {
     loadSubscriptions();
   }, []);
 
+  function getUses(item) {
+    if (localUses[item._id] !== undefined) return localUses[item._id];
+    if (item.monthlyUses !== undefined && item.monthlyUses !== null) return item.monthlyUses;
+    return 1;
+  }
+
   function startEdit(item) {
     setEditingId(item._id);
     setForm({
@@ -103,6 +183,7 @@ export default function App() {
       category: item.category || 'Streaming',
       planType: item.planType || 'subscription',
       monthlyCost: item.monthlyCost ?? '',
+      monthlyUses: getUses(item),
       trialEndDate: item.trialEndDate ? item.trialEndDate.slice(0, 10) : '',
       lastUsedDate: item.lastUsedDate
         ? item.lastUsedDate.slice(0, 10)
@@ -129,6 +210,7 @@ export default function App() {
       const payload = {
         ...form,
         monthlyCost: Number(form.monthlyCost),
+        monthlyUses: Number(form.monthlyUses || 1),
         trialEndDate: form.planType === 'trial' && form.trialEndDate ? form.trialEndDate : null
       };
 
@@ -143,6 +225,10 @@ export default function App() {
       const json = await res.json();
       if (!res.ok) {
         throw new Error(json.details?.join(', ') || json.error || 'Save failed');
+      }
+
+      if (editingId) {
+        setLocalUses((prev) => ({ ...prev, [editingId]: Number(form.monthlyUses || 1) }));
       }
 
       showToast(editingId ? `Updated "${form.name}"` : `Added "${form.name}" to Radar`);
@@ -170,6 +256,20 @@ export default function App() {
     } catch (err) {
       setError(err.message);
     }
+  }
+
+  async function handleIncrementUse(item) {
+    const nextUses = getUses(item) + 1;
+    setLocalUses((prev) => ({ ...prev, [item._id]: nextUses }));
+    await handleQuickUpdate(
+      item._id,
+      {
+        lastUsedDate: new Date().toISOString().slice(0, 10),
+        monthlyUses: nextUses,
+        status: 'active'
+      },
+      `Logged use #${nextUses} for "${item.name}"`
+    );
   }
 
   async function handleDelete(id, name) {
@@ -206,6 +306,53 @@ export default function App() {
     }
   }
 
+  function handleExportCSV() {
+    const headers = ['Name', 'Category', 'Type', 'Status', 'Monthly Cost (USD)', 'Uses/Mo', 'Cost/Use (USD)', 'Risk Level', 'Risk Reason', 'Notes'];
+    const rows = subscriptions.map((item) => {
+      const uses = getUses(item);
+      const cpu = uses > 0 ? (Number(item.monthlyCost) / uses).toFixed(2) : item.monthlyCost;
+      return [
+        `"${(item.name || '').replace(/"/g, '""')}"`,
+        `"${(item.category || '').replace(/"/g, '""')}"`,
+        item.planType,
+        item.status,
+        item.monthlyCost,
+        uses,
+        cpu,
+        item.regretRisk?.level || 'N/A',
+        `"${(item.regretRisk?.reason || '').replace(/"/g, '""')}"`,
+        `"${(item.notes || '').replace(/"/g, '""')}"`
+      ].join(',');
+    });
+
+    const csv = [headers.join(','), ...rows].join('\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `Regret_Radar_Report_${new Date().toISOString().slice(0, 10)}.csv`;
+    link.click();
+    URL.revokeObjectURL(url);
+    showToast('Exported CSV Regret Report');
+  }
+
+  // Derived Analytics: Annual Money Saved from Cancelled Plans + Category Spend Breakdown
+  const cancelledMonthlyTotal = subscriptions
+    .filter((item) => item.status === 'cancelled')
+    .reduce((sum, item) => sum + Number(item.monthlyCost || 0), 0);
+  const annualMoneySaved = cancelledMonthlyTotal * 12;
+
+  const categoryTotals = subscriptions
+    .filter((item) => item.status === 'active')
+    .reduce((acc, item) => {
+      const cat = item.category || 'Other';
+      acc[cat] = (acc[cat] || 0) + Number(item.monthlyCost || 0);
+      return acc;
+    }, {});
+
+  const categoryEntries = Object.entries(categoryTotals).sort((a, b) => b[1] - a[1]);
+  const maxCategorySpend = categoryEntries.length > 0 ? categoryEntries[0][1] : 1;
+
   const riskRank = { High: 3, Medium: 2, Low: 1 };
 
   const visibleItems = subscriptions
@@ -227,28 +374,56 @@ export default function App() {
       if (sortBy === 'COST') {
         return Number(b.monthlyCost || 0) - Number(a.monthlyCost || 0);
       }
+      if (sortBy === 'CPU') {
+        const cpuA = Number(a.monthlyCost || 0) / Math.max(1, getUses(a));
+        const cpuB = Number(b.monthlyCost || 0) / Math.max(1, getUses(b));
+        return cpuB - cpuA;
+      }
       return new Date(b.createdAt || 0) - new Date(a.createdAt || 0);
     });
 
-  const yearlyProjection = (Number(summary.activeMonthlySpend || 0) * 12).toFixed(2);
+  const yearlyProjection = Number(summary.activeMonthlySpend || 0) * 12;
 
   return (
-    <main style={{ maxWidth: 1000, margin: '2rem auto', padding: '0 1rem', fontFamily: 'system-ui, -apple-system, sans-serif', color: '#18181b' }}>
+    <main style={{ maxWidth: 1050, margin: '2rem auto', padding: '0 1rem', fontFamily: 'system-ui, -apple-system, sans-serif', color: '#18181b' }}>
       <header style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '1rem', marginBottom: '1.5rem' }}>
         <div>
           <h1 style={{ margin: 0, fontSize: '2rem' }}>Trial & Subscription Regret Radar</h1>
           <p style={{ margin: '0.25rem 0 0', color: '#52525b' }}>
-            Spot unused trials and recurring subscriptions before regret sets in.
+            Spot unused trials, track cost-per-use, and cancel subscriptions before regret sets in.
           </p>
         </div>
-        <button
-          type="button"
-          onClick={handleLoadSamples}
-          disabled={busy}
-          style={{ padding: '0.55rem 0.9rem', borderRadius: 8, border: '1px solid #d4d4d8', background: '#fafafa', cursor: 'pointer', fontWeight: 600 }}
-        >
-          + Load Sample Plans
-        </button>
+
+        <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', alignItems: 'center' }}>
+          <select
+            aria-label="Currency Switcher"
+            value={currency}
+            onChange={(e) => setCurrency(e.target.value)}
+            style={{ padding: '0.55rem 0.75rem', borderRadius: 8, border: '1px solid #d4d4d8', background: '#fff', fontWeight: 600, cursor: 'pointer' }}
+          >
+            {Object.entries(CURRENCIES).map(([code, info]) => (
+              <option key={code} value={code}>{info.label}</option>
+            ))}
+          </select>
+
+          <button
+            type="button"
+            onClick={handleExportCSV}
+            disabled={subscriptions.length === 0}
+            style={{ padding: '0.55rem 0.85rem', borderRadius: 8, border: '1px solid #d4d4d8', background: '#fff', cursor: 'pointer', fontWeight: 600 }}
+          >
+            ↓ Export CSV
+          </button>
+
+          <button
+            type="button"
+            onClick={handleLoadSamples}
+            disabled={busy}
+            style={{ padding: '0.55rem 0.9rem', borderRadius: 8, border: 'none', background: '#18181b', color: '#fff', cursor: 'pointer', fontWeight: 600 }}
+          >
+            + Load Sample Plans
+          </button>
+        </div>
       </header>
 
       {toast && (
@@ -257,25 +432,56 @@ export default function App() {
         </div>
       )}
 
-      {/* Summary Cards */}
-      <section style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '1rem', marginBottom: '1.5rem' }}>
+      {/* 5 KPI Summary Cards */}
+      <section style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '0.9rem', marginBottom: '1.5rem' }}>
         <div style={{ border: '1px solid #e4e4e7', borderRadius: 12, padding: '1rem', background: '#fff' }}>
-          <div style={{ fontSize: '0.85rem', color: '#52525b' }}>Active Plans</div>
-          <strong style={{ fontSize: '1.75rem' }}>{summary.activeCount}</strong>
+          <div style={{ fontSize: '0.82rem', color: '#52525b' }}>Active Plans</div>
+          <strong style={{ fontSize: '1.65rem' }}>{summary.activeCount}</strong>
         </div>
+
         <div style={{ border: '1px solid #fecaca', borderRadius: 12, padding: '1rem', background: '#fef2f2' }}>
-          <div style={{ fontSize: '0.85rem', color: '#991b1b' }}>High Regret Risk</div>
-          <strong style={{ fontSize: '1.75rem', color: '#dc2626' }}>{summary.highRiskCount}</strong>
+          <div style={{ fontSize: '0.82rem', color: '#991b1b' }}>High Regret Risk</div>
+          <strong style={{ fontSize: '1.65rem', color: '#dc2626' }}>{summary.highRiskCount}</strong>
         </div>
+
         <div style={{ border: '1px solid #e4e4e7', borderRadius: 12, padding: '1rem', background: '#fff' }}>
-          <div style={{ fontSize: '0.85rem', color: '#52525b' }}>Active Monthly Spend</div>
-          <strong style={{ fontSize: '1.75rem' }}>${Number(summary.activeMonthlySpend).toFixed(2)}</strong>
+          <div style={{ fontSize: '0.82rem', color: '#52525b' }}>Active Monthly Spend</div>
+          <strong style={{ fontSize: '1.65rem' }}>{formatMoney(summary.activeMonthlySpend)}</strong>
         </div>
+
         <div style={{ border: '1px solid #e4e4e7', borderRadius: 12, padding: '1rem', background: '#fff' }}>
-          <div style={{ fontSize: '0.85rem', color: '#52525b' }}>Projected Yearly Spend</div>
-          <strong style={{ fontSize: '1.75rem', color: '#2563eb' }}>${yearlyProjection}</strong>
+          <div style={{ fontSize: '0.82rem', color: '#52525b' }}>Projected Yearly Spend</div>
+          <strong style={{ fontSize: '1.65rem', color: '#2563eb' }}>{formatMoney(yearlyProjection)}</strong>
+        </div>
+
+        <div style={{ border: '1px solid #bbf7d0', borderRadius: 12, padding: '1rem', background: '#f0fdf4' }}>
+          <div style={{ fontSize: '0.82rem', color: '#166534' }}>Annual Money Saved</div>
+          <strong style={{ fontSize: '1.65rem', color: '#16a34a' }}>{formatMoney(annualMoneySaved)}</strong>
         </div>
       </section>
+
+      {/* Category Spend Visual Breakdown */}
+      {categoryEntries.length > 0 && (
+        <section style={{ border: '1px solid #e4e4e7', borderRadius: 12, padding: '1rem 1.1rem', background: '#fff', marginBottom: '1.5rem' }}>
+          <div style={{ fontWeight: 700, fontSize: '0.92rem', marginBottom: '0.75rem' }}>
+            Active Monthly Spend by Category
+          </div>
+          <div style={{ display: 'grid', gap: '0.6rem' }}>
+            {categoryEntries.map(([cat, amount]) => {
+              const pct = Math.max(6, Math.round((amount / maxCategorySpend) * 100));
+              return (
+                <div key={cat} style={{ display: 'grid', gridTemplateColumns: '120px 1fr 110px', alignItems: 'center', gap: '0.75rem', fontSize: '0.86rem' }}>
+                  <span style={{ fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{cat}</span>
+                  <div style={{ background: '#f4f4f5', borderRadius: 999, height: 10, overflow: 'hidden' }}>
+                    <div style={{ width: `${pct}%`, height: '100%', background: '#2563eb', borderRadius: 999 }} />
+                  </div>
+                  <span style={{ textAlign: 'right', fontWeight: 600 }}>{formatMoney(amount)}/mo</span>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
 
       {/* Add / Edit Form */}
       <form
@@ -292,7 +498,7 @@ export default function App() {
           {editingId ? `Editing: ${form.name}` : 'Add New Trial or Subscription'}
         </div>
 
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '0.75rem' }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(165px, 1fr))', gap: '0.75rem' }}>
           <div>
             <label style={{ display: 'block', fontSize: '0.75rem', color: '#52525b', marginBottom: 4 }}>Service Name *</label>
             <input
@@ -328,7 +534,7 @@ export default function App() {
           </div>
 
           <div>
-            <label style={{ display: 'block', fontSize: '0.75rem', color: '#52525b', marginBottom: 4 }}>Monthly Cost ($) *</label>
+            <label style={{ display: 'block', fontSize: '0.75rem', color: '#52525b', marginBottom: 4 }}>Monthly Cost (USD) *</label>
             <input
               style={{ width: '100%', padding: '0.5rem', borderRadius: 6, border: '1px solid #d4d4d8', boxSizing: 'border-box' }}
               type="number"
@@ -338,6 +544,17 @@ export default function App() {
               value={form.monthlyCost}
               onChange={(e) => setForm({ ...form, monthlyCost: e.target.value })}
               required
+            />
+          </div>
+
+          <div>
+            <label style={{ display: 'block', fontSize: '0.75rem', color: '#52525b', marginBottom: 4 }}>Uses This Month</label>
+            <input
+              style={{ width: '100%', padding: '0.5rem', borderRadius: 6, border: '1px solid #d4d4d8', boxSizing: 'border-box' }}
+              type="number"
+              min="0"
+              value={form.monthlyUses}
+              onChange={(e) => setForm({ ...form, monthlyUses: e.target.value })}
             />
           </div>
 
@@ -441,6 +658,7 @@ export default function App() {
           >
             <option value="RISK">Sort: Highest Risk</option>
             <option value="COST">Sort: Highest Cost</option>
+            <option value="CPU">Sort: Worst Cost/Use</option>
             <option value="NEWEST">Sort: Newest</option>
           </select>
         </div>
@@ -464,6 +682,10 @@ export default function App() {
           {visibleItems.map((item) => {
             const level = item.regretRisk?.level || 'Low';
             const styleSet = RISK_STYLES[level] || RISK_STYLES.Low;
+            const uses = getUses(item);
+            const rawCostPerUse = uses > 0 ? Number(item.monthlyCost || 0) / uses : Number(item.monthlyCost || 0);
+            const isTipOpen = openTipId === item._id;
+
             return (
               <article
                 key={item._id}
@@ -472,123 +694,151 @@ export default function App() {
                   background: item.status === 'cancelled' ? '#fafafa' : styleSet.bg,
                   borderRadius: 12,
                   padding: '1rem 1.1rem',
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  alignItems: 'center',
-                  gap: '1rem',
-                  flexWrap: 'wrap',
-                  opacity: item.status === 'cancelled' ? 0.75 : 1
+                  opacity: item.status === 'cancelled' ? 0.78 : 1
                 }}
               >
-                <div style={{ flex: '1 1 320px' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
-                    <span style={{ fontWeight: 700, fontSize: '1.1rem' }}>
-                      {item.name} · ${Number(item.monthlyCost).toFixed(2)}/mo
-                    </span>
-                    <span
-                      style={{
-                        background: styleSet.badgeBg,
-                        color: styleSet.badgeText,
-                        fontSize: '0.75rem',
-                        fontWeight: 700,
-                        padding: '0.15rem 0.55rem',
-                        borderRadius: 999
-                      }}
-                    >
-                      {level} Risk
-                    </span>
-                    <span
-                      style={{
-                        fontSize: '0.75rem',
-                        padding: '0.15rem 0.5rem',
-                        borderRadius: 6,
-                        background: '#e4e4e7',
-                        textTransform: 'uppercase',
-                        fontWeight: 600
-                      }}
-                    >
-                      {item.status}
-                    </span>
-                  </div>
-
-                  <div style={{ fontSize: '0.88rem', color: '#3f3f46', marginTop: '0.3rem' }}>
-                    {item.planType === 'trial' ? 'Free Trial' : 'Subscription'} · {item.category}
-                    {item.lastUsedDate && ` · Last used: ${item.lastUsedDate.slice(0, 10)}`}
-                    {item.trialEndDate && ` · Trial ends: ${item.trialEndDate.slice(0, 10)}`}
-                  </div>
-
-                  <div style={{ marginTop: '0.35rem', fontSize: '0.92rem' }}>
-                    {item.regretRisk?.reason}
-                  </div>
-
-                  {item.notes && (
-                    <div style={{ marginTop: '0.25rem', fontSize: '0.85rem', color: '#52525b' }}>
-                      Note: {item.notes}
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '1rem', flexWrap: 'wrap' }}>
+                  <div style={{ flex: '1 1 340px' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem', flexWrap: 'wrap' }}>
+                      <span style={{ fontWeight: 700, fontSize: '1.1rem' }}>
+                        {item.name} · {formatMoney(item.monthlyCost)}/mo
+                      </span>
+                      <span
+                        style={{
+                          background: styleSet.badgeBg,
+                          color: styleSet.badgeText,
+                          fontSize: '0.75rem',
+                          fontWeight: 700,
+                          padding: '0.15rem 0.55rem',
+                          borderRadius: 999
+                        }}
+                      >
+                        {level} Risk
+                      </span>
+                      <span
+                        style={{
+                          fontSize: '0.75rem',
+                          padding: '0.15rem 0.5rem',
+                          borderRadius: 6,
+                          background: '#e4e4e7',
+                          textTransform: 'uppercase',
+                          fontWeight: 600
+                        }}
+                      >
+                        {item.status}
+                      </span>
+                      <span
+                        style={{
+                          fontSize: '0.75rem',
+                          padding: '0.15rem 0.5rem',
+                          borderRadius: 6,
+                          background: rawCostPerUse > 10 ? '#fee2e2' : '#e0f2fe',
+                          color: rawCostPerUse > 10 ? '#991b1b' : '#075985',
+                          fontWeight: 600
+                        }}
+                      >
+                        {formatMoney(rawCostPerUse)}/use ({uses} {uses === 1 ? 'use' : 'uses'})
+                      </span>
                     </div>
-                  )}
+
+                    <div style={{ fontSize: '0.88rem', color: '#3f3f46', marginTop: '0.3rem' }}>
+                      {item.planType === 'trial' ? 'Free Trial' : 'Subscription'} · {item.category}
+                      {item.lastUsedDate && ` · Last used: ${item.lastUsedDate.slice(0, 10)}`}
+                      {item.trialEndDate && ` · Trial ends: ${item.trialEndDate.slice(0, 10)}`}
+                    </div>
+
+                    <div style={{ marginTop: '0.35rem', fontSize: '0.92rem' }}>
+                      {item.regretRisk?.reason}
+                    </div>
+
+                    {item.notes && (
+                      <div style={{ marginTop: '0.25rem', fontSize: '0.85rem', color: '#52525b' }}>
+                        Note: {item.notes}
+                      </div>
+                    )}
+                  </div>
+
+                  <div style={{ display: 'flex', gap: '0.45rem', flexWrap: 'wrap' }}>
+                    <button
+                      type="button"
+                      onClick={() => handleIncrementUse(item)}
+                      style={{ padding: '0.4rem 0.7rem', borderRadius: 6, border: '1px solid #bae6fd', background: '#f0f9ff', color: '#0369a1', cursor: 'pointer', fontWeight: 600 }}
+                    >
+                      +1 Use Today
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        downloadICSReminder(item);
+                        showToast(`Downloaded calendar reminder for "${item.name}"`);
+                      }}
+                      style={{ padding: '0.4rem 0.7rem', borderRadius: 6, border: '1px solid #d4d4d8', background: '#fff', cursor: 'pointer' }}
+                    >
+                      📅 Remind (.ics)
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setOpenTipId(isTipOpen ? null : item._id)}
+                      style={{ padding: '0.4rem 0.7rem', borderRadius: 6, border: '1px solid #fde68a', background: '#fffbeb', color: '#92400e', cursor: 'pointer', fontWeight: 600 }}
+                    >
+                      {isTipOpen ? 'Hide Tip' : '💡 Smart Tip'}
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => startEdit(item)}
+                      style={{ padding: '0.4rem 0.7rem', borderRadius: 6, border: '1px solid #d4d4d8', background: '#fff', cursor: 'pointer', fontWeight: 600 }}
+                    >
+                      Edit
+                    </button>
+
+                    {item.status === 'active' ? (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleQuickUpdate(
+                            item._id,
+                            { status: 'cancelled' },
+                            `Cancelled "${item.name}" (+${formatMoney(Number(item.monthlyCost) * 12)}/yr saved!)`
+                          )
+                        }
+                        style={{ padding: '0.4rem 0.7rem', borderRadius: 6, border: '1px solid #d4d4d8', background: '#fff', cursor: 'pointer' }}
+                      >
+                        Cancel Plan
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleQuickUpdate(
+                            item._id,
+                            { status: 'active' },
+                            `Reactivated "${item.name}"`
+                          )
+                        }
+                        style={{ padding: '0.4rem 0.7rem', borderRadius: 6, border: '1px solid #d4d4d8', background: '#fff', cursor: 'pointer' }}
+                      >
+                        Reactivate
+                      </button>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={() => handleDelete(item._id, item.name)}
+                      style={{ padding: '0.4rem 0.7rem', borderRadius: 6, border: '1px solid #fecaca', background: '#fef2f2', color: '#b91c1c', cursor: 'pointer' }}
+                    >
+                      Delete
+                    </button>
+                  </div>
                 </div>
 
-                <div style={{ display: 'flex', gap: '0.45rem', flexWrap: 'wrap' }}>
-                  <button
-                    type="button"
-                    onClick={() => startEdit(item)}
-                    style={{ padding: '0.4rem 0.7rem', borderRadius: 6, border: '1px solid #d4d4d8', background: '#fff', cursor: 'pointer', fontWeight: 600 }}
-                  >
-                    Edit
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      handleQuickUpdate(
-                        item._id,
-                        {
-                          lastUsedDate: new Date().toISOString().slice(0, 10),
-                          status: 'active'
-                        },
-                        `Marked "${item.name}" as used today`
-                      )
-                    }
-                    style={{ padding: '0.4rem 0.7rem', borderRadius: 6, border: '1px solid #d4d4d8', background: '#fff', cursor: 'pointer' }}
-                  >
-                    Mark Used Today
-                  </button>
-                  {item.status === 'active' ? (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        handleQuickUpdate(
-                          item._id,
-                          { status: 'cancelled' },
-                          `Cancelled "${item.name}"`
-                        )
-                      }
-                      style={{ padding: '0.4rem 0.7rem', borderRadius: 6, border: '1px solid #d4d4d8', background: '#fff', cursor: 'pointer' }}
-                    >
-                      Cancel Plan
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        handleQuickUpdate(
-                          item._id,
-                          { status: 'active' },
-                          `Reactivated "${item.name}"`
-                        )
-                      }
-                      style={{ padding: '0.4rem 0.7rem', borderRadius: 6, border: '1px solid #d4d4d8', background: '#fff', cursor: 'pointer' }}
-                    >
-                      Reactivate
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => handleDelete(item._id, item.name)}
-                    style={{ padding: '0.4rem 0.7rem', borderRadius: 6, border: '1px solid #fecaca', background: '#fef2f2', color: '#b91c1c', cursor: 'pointer' }}
-                  >
-                    Delete
-                  </button>
-                </div>
+                {isTipOpen && (
+                  <div style={{ marginTop: '0.75rem', padding: '0.7rem 0.9rem', borderRadius: 8, background: '#ffffff', border: '1px solid #e4e4e7', fontSize: '0.88rem', color: '#27272a' }}>
+                    <strong>Advisor Recommendation:</strong> {getCancelStrategy(item, rawCostPerUse)}
+                  </div>
+                )}
               </article>
             );
           })}
