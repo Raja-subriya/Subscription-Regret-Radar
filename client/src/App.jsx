@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 
-const API_URL = 'http://localhost:5000/api/subscriptions';
+const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000/api/subscriptions';
 
 const CURRENCIES = {
   USD: { symbol: '$', rate: 1, label: 'USD ($)' },
@@ -81,7 +81,7 @@ function getCancelStrategy(item, costPerUse) {
 
 function downloadICSReminder(item) {
   const baseDate = item.trialEndDate ? new Date(item.trialEndDate) : new Date(Date.now() + 2 * 86400000);
-  const reminderDate = new Date(baseDate.getTime() - 86400000); // 1 day before end
+  const reminderDate = new Date(baseDate.getTime() - 86400000);
   const pad = (n) => String(n).padStart(2, '0');
   const formatICSDate = (d) =>
     `${d.getUTCFullYear()}${pad(d.getUTCMonth() + 1)}${pad(d.getUTCDate())}T090000Z`;
@@ -336,7 +336,6 @@ export default function App() {
     showToast('Exported CSV Regret Report');
   }
 
-  // Derived Analytics: Annual Money Saved from Cancelled Plans + Category Spend Breakdown
   const cancelledMonthlyTotal = subscriptions
     .filter((item) => item.status === 'cancelled')
     .reduce((sum, item) => sum + Number(item.monthlyCost || 0), 0);
