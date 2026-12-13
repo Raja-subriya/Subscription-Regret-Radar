@@ -50,6 +50,17 @@ const SAMPLE_PLANS = [
     notes: 'Barely watched this month'
   },
   {
+    name: 'Disney+ Bundle',
+    category: 'Streaming',
+    planType: 'subscription',
+    monthlyCost: 18.99,
+    monthlyUses: 2,
+    trialEndDate: null,
+    lastUsedDate: new Date(Date.now() - 12 * 86400000).toISOString().slice(0, 10),
+    status: 'active',
+    notes: 'Overlaps with Netflix streaming budget'
+  },
+  {
     name: 'Spotify Duo',
     category: 'Music',
     planType: 'subscription',
@@ -129,7 +140,9 @@ export default function App() {
   const [currency, setCurrency] = useState('USD');
   const [localUses, setLocalUses] = useState({});
   const [openTipId, setOpenTipId] = useState(null);
+  const [simulateCutHighRisk, setSimulateCutHighRisk] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [slowWakeup, setSlowWakeup] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [toast, setToast] = useState('');
@@ -150,6 +163,7 @@ export default function App() {
   }
 
   async function loadSubscriptions() {
+    const wakeTimer = setTimeout(() => setSlowWakeup(true), 2500);
     try {
       setError('');
       const res = await fetch(API_URL);
@@ -162,6 +176,8 @@ export default function App() {
     } catch (err) {
       setError(err.message);
     } finally {
+      clearTimeout(wakeTimer);
+      setSlowWakeup(false);
       setLoading(false);
     }
   }
@@ -297,7 +313,7 @@ export default function App() {
           body: JSON.stringify(sample)
         });
       }
-      showToast('Added 3 sample plans');
+      showToast('Added 4 sample plans (including category overlap)');
       await loadSubscriptions();
     } catch (err) {
       setError(err.message);
@@ -336,18 +352,52 @@ export default function App() {
     showToast('Exported CSV Regret Report');
   }
 
+  const activeItems = subscriptions.filter((item) => item.status === 'active');
+
+  // 7-Day Trial Expiration Radar
+  const nowMs = Date.now();
+  const upcomingTrials = activeItems
+    .filter((item) => item.planType === 'trial' && item.trialEndDate)
+    .map((item) => {
+      const daysLeft = Math.ceil((new Date(item.trialEndDate).getTime() - nowMs) / 86400000);
+      return { ...item, daysLeft };
+    })
+    .filter((item) => item.daysLeft <= 7)
+    .sort((a, b) => a.daysLeft - b.daysLeft);
+
+  const upcomingTrialExposure = upcomingTrials.reduce(
+    (sum, item) => sum + Number(item.monthlyCost || 0),
+    0
+  );
+
+  // What-If Regret Simulator calculations
+  const highRiskActiveItems = activeItems.filter((item) => item.regretRisk?.level === 'High');
+  const highRiskMonthlyWaste = highRiskActiveItems.reduce(
+    (sum, item) => sum + Number(item.monthlyCost || 0),
+    0
+  );
+
+  const effectiveMonthlySpend = simulateCutHighRisk
+    ? Math.max(0, Number(summary.activeMonthlySpend || 0) - highRiskMonthlyWaste)
+    : Number(summary.activeMonthlySpend || 0);
+
   const cancelledMonthlyTotal = subscriptions
     .filter((item) => item.status === 'cancelled')
     .reduce((sum, item) => sum + Number(item.monthlyCost || 0), 0);
-  const annualMoneySaved = cancelledMonthlyTotal * 12;
+  const annualMoneySaved = (cancelledMonthlyTotal + (simulateCutHighRisk ? highRiskMonthlyWaste : 0)) * 12;
 
-  const categoryTotals = subscriptions
-    .filter((item) => item.status === 'active')
-    .reduce((acc, item) => {
-      const cat = item.category || 'Other';
-      acc[cat] = (acc[cat] || 0) + Number(item.monthlyCost || 0);
-      return acc;
-    }, {});
+  // Category totals & overlap detection
+  const categoryTotals = activeItems.reduce((acc, item) => {
+    const cat = item.category || 'Other';
+    acc[cat] = (acc[cat] || 0) + Number(item.monthlyCost || 0);
+    return acc;
+  }, {});
+
+  const categoryCounts = activeItems.reduce((acc, item) => {
+    const key = (item.category || 'Other').trim().toLowerCase();
+    acc[key] = (acc[key] || 0) + 1;
+    return acc;
+  }, {});
 
   const categoryEntries = Object.entries(categoryTotals).sort((a, b) => b[1] - a[1]);
   const maxCategorySpend = categoryEntries.length > 0 ? categoryEntries[0][1] : 1;
@@ -381,7 +431,7 @@ export default function App() {
       return new Date(b.createdAt || 0) - new Date(a.createdAt || 0);
     });
 
-  const yearlyProjection = Number(summary.activeMonthlySpend || 0) * 12;
+  const yearlyProjection = effectiveMonthlySpend * 12;
 
   return (
     <main style={{ maxWidth: 1050, margin: '2rem auto', padding: '0 1rem', fontFamily: 'system-ui, -apple-system, sans-serif', color: '#18181b' }}>
@@ -431,21 +481,81 @@ export default function App() {
         </div>
       )}
 
+      {/* Next 7 Days Urgent Trial Countdown Banner */}
+      {upcomingTrials.length > 0 && (
+        <section style={{ border: '1px solid #f59e0b', background: '#fffbeb', borderRadius: 12, padding: '0.95rem 1.1rem', marginBottom: '1.25rem' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem', marginBottom: '0.5rem' }}>
+            <strong style={{ color: '#92400e', fontSize: '0.96rem' }}>
+              ⏰ Next 7 Days Auto-Charge Radar ({upcomingTrials.length} {upcomingTrials.length === 1 ? 'trial' : 'trials'} expiring soon)
+            </strong>
+            <span style={{ fontSize: '0.85rem', fontWeight: 700, color: '#b45309' }}>
+              At Risk This Week: {formatMoney(upcomingTrialExposure)}/mo
+            </span>
+          </div>
+          <div style={{ display: 'flex', gap: '0.6rem', flexWrap: 'wrap' }}>
+            {upcomingTrials.map((trial) => (
+              <div
+                key={trial._id}
+                style={{ background: '#ffffff', border: '1px solid #fde68a', borderRadius: 8, padding: '0.45rem 0.75rem', fontSize: '0.85rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}
+              >
+                <strong>{trial.name}</strong>
+                <span style={{ color: '#dc2626', fontWeight: 700 }}>
+                  {trial.daysLeft <= 0 ? 'Expires today!' : `Ends in ${trial.daysLeft}d`}
+                </span>
+                <span style={{ color: '#52525b' }}>({formatMoney(trial.monthlyCost)}/mo)</span>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {/* What-If Regret Savings Simulator Bar */}
+      {highRiskActiveItems.length > 0 && (
+        <section style={{ border: '1px solid #dbeafe', background: '#eff6ff', borderRadius: 12, padding: '0.85rem 1.1rem', marginBottom: '1.25rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem' }}>
+          <div style={{ fontSize: '0.9rem', color: '#1e3a8a' }}>
+            <strong>💡 Regret Simulator:</strong> Cutting your <strong>{highRiskActiveItems.length} High-Risk</strong> {highRiskActiveItems.length === 1 ? 'plan' : 'plans'} frees up{' '}
+            <strong>{formatMoney(highRiskMonthlyWaste)}/mo</strong> (<strong>{formatMoney(highRiskMonthlyWaste * 12)}/yr</strong>).
+          </div>
+          <button
+            type="button"
+            onClick={() => setSimulateCutHighRisk((prev) => !prev)}
+            style={{
+              padding: '0.45rem 0.85rem',
+              borderRadius: 8,
+              border: '1px solid #2563eb',
+              background: simulateCutHighRisk ? '#2563eb' : '#ffffff',
+              color: simulateCutHighRisk ? '#ffffff' : '#2563eb',
+              fontWeight: 600,
+              cursor: 'pointer',
+              fontSize: '0.85rem'
+            }}
+          >
+            {simulateCutHighRisk ? '✓ Simulating Savings (Reset)' : 'Simulate Cancelling High-Risk'}
+          </button>
+        </section>
+      )}
+
       {/* 5 KPI Summary Cards */}
       <section style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '0.9rem', marginBottom: '1.5rem' }}>
         <div style={{ border: '1px solid #e4e4e7', borderRadius: 12, padding: '1rem', background: '#fff' }}>
           <div style={{ fontSize: '0.82rem', color: '#52525b' }}>Active Plans</div>
-          <strong style={{ fontSize: '1.65rem' }}>{summary.activeCount}</strong>
+          <strong style={{ fontSize: '1.65rem' }}>
+            {simulateCutHighRisk ? Math.max(0, summary.activeCount - highRiskActiveItems.length) : summary.activeCount}
+          </strong>
         </div>
 
         <div style={{ border: '1px solid #fecaca', borderRadius: 12, padding: '1rem', background: '#fef2f2' }}>
           <div style={{ fontSize: '0.82rem', color: '#991b1b' }}>High Regret Risk</div>
-          <strong style={{ fontSize: '1.65rem', color: '#dc2626' }}>{summary.highRiskCount}</strong>
+          <strong style={{ fontSize: '1.65rem', color: '#dc2626' }}>
+            {simulateCutHighRisk ? 0 : summary.highRiskCount}
+          </strong>
         </div>
 
         <div style={{ border: '1px solid #e4e4e7', borderRadius: 12, padding: '1rem', background: '#fff' }}>
-          <div style={{ fontSize: '0.82rem', color: '#52525b' }}>Active Monthly Spend</div>
-          <strong style={{ fontSize: '1.65rem' }}>{formatMoney(summary.activeMonthlySpend)}</strong>
+          <div style={{ fontSize: '0.82rem', color: '#52525b' }}>
+            {simulateCutHighRisk ? 'Simulated Monthly Spend' : 'Active Monthly Spend'}
+          </div>
+          <strong style={{ fontSize: '1.65rem' }}>{formatMoney(effectiveMonthlySpend)}</strong>
         </div>
 
         <div style={{ border: '1px solid #e4e4e7', borderRadius: 12, padding: '1rem', background: '#fff' }}>
@@ -454,7 +564,9 @@ export default function App() {
         </div>
 
         <div style={{ border: '1px solid #bbf7d0', borderRadius: 12, padding: '1rem', background: '#f0fdf4' }}>
-          <div style={{ fontSize: '0.82rem', color: '#166534' }}>Annual Money Saved</div>
+          <div style={{ fontSize: '0.82rem', color: '#166534' }}>
+            {simulateCutHighRisk ? 'Simulated Annual Savings' : 'Annual Money Saved'}
+          </div>
           <strong style={{ fontSize: '1.65rem', color: '#16a34a' }}>{formatMoney(annualMoneySaved)}</strong>
         </div>
       </section>
@@ -671,7 +783,14 @@ export default function App() {
 
       {/* Subscription Cards */}
       {loading ? (
-        <p>Loading subscriptions...</p>
+        <div style={{ padding: '1.5rem', textAlign: 'center', border: '1px solid #e4e4e7', borderRadius: 12, background: '#fafafa', color: '#3f3f46' }}>
+          <div>Loading subscriptions...</div>
+          {slowWakeup && (
+            <div style={{ marginTop: '0.5rem', fontSize: '0.85rem', color: '#2563eb' }}>
+              ⏳ Waking up cloud server on Render (free tier cold start takes ~20 seconds)...
+            </div>
+          )}
+        </div>
       ) : visibleItems.length === 0 ? (
         <div style={{ textAlign: 'center', padding: '2rem', border: '1px dashed #d4d4d8', borderRadius: 12, color: '#52525b' }}>
           No plans match this filter. Add one above or click <strong>+ Load Sample Plans</strong>.
@@ -684,22 +803,25 @@ export default function App() {
             const uses = getUses(item);
             const rawCostPerUse = uses > 0 ? Number(item.monthlyCost || 0) / uses : Number(item.monthlyCost || 0);
             const isTipOpen = openTipId === item._id;
+            const catKey = (item.category || 'Other').trim().toLowerCase();
+            const hasOverlap = item.status === 'active' && (categoryCounts[catKey] || 0) > 1;
+            const dimmedBySimulation = simulateCutHighRisk && item.status === 'active' && level === 'High';
 
             return (
               <article
                 key={item._id}
                 style={{
-                  border: `1px solid ${item.status === 'cancelled' ? '#e4e4e7' : styleSet.border}`,
-                  background: item.status === 'cancelled' ? '#fafafa' : styleSet.bg,
+                  border: `1px solid ${item.status === 'cancelled' || dimmedBySimulation ? '#e4e4e7' : styleSet.border}`,
+                  background: item.status === 'cancelled' || dimmedBySimulation ? '#fafafa' : styleSet.bg,
                   borderRadius: 12,
                   padding: '1rem 1.1rem',
-                  opacity: item.status === 'cancelled' ? 0.78 : 1
+                  opacity: item.status === 'cancelled' || dimmedBySimulation ? 0.65 : 1
                 }}
               >
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '1rem', flexWrap: 'wrap' }}>
                   <div style={{ flex: '1 1 340px' }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem', flexWrap: 'wrap' }}>
-                      <span style={{ fontWeight: 700, fontSize: '1.1rem' }}>
+                      <span style={{ fontWeight: 700, fontSize: '1.1rem', textDecoration: dimmedBySimulation ? 'line-through' : 'none' }}>
                         {item.name} · {formatMoney(item.monthlyCost)}/mo
                       </span>
                       <span
@@ -724,7 +846,7 @@ export default function App() {
                           fontWeight: 600
                         }}
                       >
-                        {item.status}
+                        {dimmedBySimulation ? 'SIMULATED CUT' : item.status}
                       </span>
                       <span
                         style={{
@@ -738,6 +860,20 @@ export default function App() {
                       >
                         {formatMoney(rawCostPerUse)}/use ({uses} {uses === 1 ? 'use' : 'uses'})
                       </span>
+                      {hasOverlap && (
+                        <span
+                          style={{
+                            fontSize: '0.75rem',
+                            padding: '0.15rem 0.5rem',
+                            borderRadius: 6,
+                            background: '#f3e8ff',
+                            color: '#6b21a8',
+                            fontWeight: 600
+                          }}
+                        >
+                          Category Overlap ({categoryCounts[catKey]} in {item.category})
+                        </span>
+                      )}
                     </div>
 
                     <div style={{ fontSize: '0.88rem', color: '#3f3f46', marginTop: '0.3rem' }}>
