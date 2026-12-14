@@ -45,7 +45,7 @@
 
 | Dashboard & 7-Day Trial Radar | Category Spend & Quick Add | Regret Risk Cards & Overlap Badges |
 | :---: | :---: | :---: |
-| ![Dashboard](docs/screenshots/dashboard-overview.png) | ![Analytics](docs/screenshots/analytics-simulator.png) | ![Risk Cards](docs/screenshots/risk-cards.png) |
+| ![Dashboard](docs/dashboard-overview.png) | ![Analytics](docs/analytics-simulator.png) | ![Risk Cards](docs/risk-cards.png) |
 
 ---
 
@@ -69,4 +69,4 @@ Subscription-Regret-Radar/
 │   ├── 📁 utils/                   # Regret risk & cost-per-use scoring logic
 │   └── 📄 server.js                # Express app entry point
 │
-└── 📁 docs/screenshots/            # Application UI previews
+└── 📁 docs/                        # Application UI previews
