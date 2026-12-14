@@ -1,43 +1,72 @@
-# Trial & Subscription Regret Radar
+<div align="center">
 
-A full-stack MERN web application that prevents **subscription fatigue and forgotten free-trial auto-renewals** by scoring every active plan by **Cost-Per-Use**, **Inactivity**, and **Trial Expiration Urgency**.
+# 🎯 Trial & Subscription Regret Radar
+**Spot unused free trials, calculate real cost-per-use, simulate cancellation savings, and stop unwanted auto-charges before regret sets in.**
 
-- **GitHub Repository:** https://github.com/Raja-subriya/Subscription-Regret-Radar
-- **Live Frontend (Vercel):** *(Paste your Vercel link here after deploying)*
-- **Live Backend API (Render):** *(Paste your Render link here after deploying)*
+[![Live Demo](https://img.shields.io/badge/Live%20Demo-Vercel-000000?style=for-the-badge&logo=vercel)](https://subscription-regret-radar.vercel.app)
+[![Backend API](https://img.shields.io/badge/API-Render-46E3B7?style=for-the-badge&logo=render&logoColor=black)](https://subscription-regret-radar.onrender.com/api/subscriptions)
+[![MongoDB Atlas](https://img.shields.io/badge/Database-MongoDB%20Atlas-47A248?style=for-the-badge&logo=mongodb&logoColor=white)](https://www.mongodb.com/atlas)
+[![Node Tests](https://img.shields.io/badge/Unit%20Tests-4%2F4%20Passing-success?style=for-the-badge&logo=node.js)](#testing)
 
----
-
-## Dashboard Preview
-
-![Dashboard Overview](./docs/dashboard-overview.png)
-![Subscription Risk Cards](./docs/dashboard-cards.png)
+</div>
 
 ---
 
-## Real-World Problem & Solution
+## ✨ Key Features
 
-Modern digital platforms rely on frictionless free trials and silent monthly auto-renewals. Standard expense trackers only show charges *after* money leaves your bank account.
+### 🚨 Proactive Regret & Trial Protection
+- ✅ **Next 7 Days Auto-Charge Radar** — Highlights expiring free trials (`Expires today!`, `Ends in 2d`) with total weekly at-risk spend
+- ✅ **Automated Regret Risk Engine** — Classifies every plan as **High**, **Medium**, or **Low Risk** using trial expiry windows, days since last use, and cost-per-use ratios
+- ✅ **What-If Regret Simulator** — One-click simulation showing instant monthly and annual savings from cutting High-Risk plans
+- ✅ **Category Overlap Detection** — Automatically flags duplicate subscriptions in the same category (e.g., `3 in Streaming`, `2 in Design`)
 
-**Trial & Subscription Regret Radar** solves this proactively:
-- **Regret Risk Scoring Engine (`High` / `Medium` / `Low`):** Evaluates days since last use, cost-per-use (`monthlyCost / monthlyUses`), and countdown to trial expiration (`server/utils/riskCalculator.js`).
-- **Next 7 Days Auto-Charge Radar:** Highlights trials expiring within 7 days and calculates weekly money at risk.
-- **What-If Regret Simulator:** Simulates cancelling all High-Risk plans in one click to preview immediate monthly and annual savings.
-- **Category Overlap Detector:** Flags duplicate active subscriptions in the same category so users can rotate plans.
-- **Actionable Off-Ramps:** Generates `.ics` calendar cancellation reminders, CSV audit reports, multi-currency conversions (`USD`, `INR`, `EUR`), and category-specific cancellation/retention tips.
+### 📊 Financial Analytics & Actionable Tools
+- ✅ **Real-Time KPI Dashboard** — Tracks Active Plans, High Regret Risk count, Active Monthly Spend, Projected Yearly Spend, and Annual Money Saved
+- ✅ **Visual Spend Breakdown** — Proportional category spend bars across Streaming, Design, Music, Productivity, Cloud, and Fitness
+- ✅ **Cost-Per-Use Calculator** — Divides monthly price by logged usage (`+1 Use Today`) to expose expensive, rarely used tools
+- ✅ **1-Click `.ics` Calendar Reminders** — Downloads an Apple/Google/Outlook calendar alert set 24 hours before trial auto-charge
+- ✅ **Multi-Currency Switcher & CSV Export** — Instant conversion across USD (`$`), INR (`₹`), EUR (`€`), and GBP (`£`) plus downloadable CSV reports
 
 ---
 
-## Tech Stack & Architecture
+## 🛠️ Tech Stack
+
+| Layer | Technologies |
+| :--- | :--- |
+| **Frontend** | React 18, Vite, CSS3 (Responsive Grid & Flexbox), Fetch API |
+| **Backend** | Node.js, Express.js, RESTful API Architecture, CORS |
+| **Database** | MongoDB Atlas, Mongoose ODM |
+| **Testing** | Node.js Native Test Runner (`node --test`) |
+| **Deployment** | Vercel (Frontend CI/CD), Render (Backend Web Service), GitHub |
+
+---
+
+## 📸 Screenshots
+
+| Dashboard & 7-Day Trial Radar | Category Spend & Quick Add | Regret Risk Cards & Overlap Badges |
+| :---: | :---: | :---: |
+| ![Dashboard](docs/screenshots/dashboard-overview.png) | ![Analytics](docs/screenshots/analytics-simulator.png) | ![Risk Cards](docs/screenshots/risk-cards.png) |
+
+---
+
+## 🏗️ Project Structure
 
 ```text
-┌─────────────────────────┐      REST API (JSON)      ┌────────────────────────────┐
-│   React + Vite Client   │ ◄───────────────────────► │   Node.js + Express API    │
-│  (KPIs, Simulator, CSV) │   VITE_API_URL / CORS     │ (Validation & Risk Engine) │
-└─────────────────────────┘                           └─────────────┬──────────────┘
-                                                                    │ Mongoose ODM
-                                                                    ▼
-                                                      ┌────────────────────────────┐
-                                                      │    MongoDB Atlas Cloud     │
-                                                      │   (regret-radar cluster)   │
-                                                      └────────────────────────────┘
+Subscription-Regret-Radar/
+├── 📁 client/                      # React + Vite Frontend
+│   ├── 📁 src/
+│   │   ├── 📄 App.jsx              # Main dashboard, simulator, filters & currency logic
+│   │   ├── 📄 App.css              # Responsive layout & risk-coded card styles
+│   │   └── 📄 main.jsx             # React entry point
+│   └── 📄 package.json
+│
+├── 📁 server/                      # Node.js + Express Backend
+│   ├── 📁 config/                  # MongoDB Atlas connection config
+│   ├── 📁 controllers/             # CRUD & sample seed handlers
+│   ├── 📁 models/                  # Mongoose Subscription schema
+│   ├── 📁 routes/                  # REST API routes (/api/subscriptions)
+│   ├── 📁 tests/                   # Unit tests for risk calculation engine
+│   ├── 📁 utils/                   # Regret risk & cost-per-use scoring logic
+│   └── 📄 server.js                # Express app entry point
+│
+└── 📁 docs/screenshots/            # Application UI previews
